@@ -42,3 +42,24 @@ Vite serves the frontend and proxies `/api` requests to the backend on port `800
 - `database/schema.sql` — database schema and sample campus data
 - `frontend/` — React event discovery, details, and registrations screens
 - `UIDesign/` — supplied CampusConnect design references
+
+## Deploy to Vercel
+
+Deploy the frontend and backend as separate Vercel projects from this repository.
+
+### Backend
+
+Create a Vercel project with the repository's root directory set to `backend`.
+The FastAPI entrypoint is configured in `backend/pyproject.toml`. Add
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the backend project's
+Environment Variables settings, then deploy.
+
+Verify the deployment by opening `/` for the health check and `/api/events` for
+the events endpoint.
+
+### Frontend
+
+Create another Vercel project with the root directory set to `frontend`. Set
+`VITE_API_URL` in the frontend project's Environment Variables to the backend
+deployment's origin, including `https://` and without a trailing slash or
+`/api` path. Redeploy the frontend after changing this value.
