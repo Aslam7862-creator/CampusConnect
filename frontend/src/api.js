@@ -1,15 +1,34 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+import { supabase } from "./supabaseClient.js";
 
-async function request(path, options = {}) {
+const configuredApiUrl = (import.meta.env.VITE_API_URL || "").trim().replace(/\/+$/, "");
+const API_BASE_URL = configuredApiUrl.replace(/\/api$/i, "");
+
+async function request(path, options = {}, requiresAuth = false) {
+  if (!API_BASE_URL && !import.meta.env.DEV) {
+    throw new Error("The API URL is not configured. Set VITE_API_URL to the backend deployment origin.");
+  }
+
+  const headers = {
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...options.headers,
+  };
+  if (requiresAuth) {
+    if (!supabase) {
+      throw new Error("Authentication is not configured. Set the Supabase frontend environment variables.");
+    }
+
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!data.session) throw new Error("Sign in to continue.");
+    headers.Authorization = `Bearer ${data.session.access_token}`;
+  }
+
   let response;
 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
-      headers: {
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...options.headers,
-      },
+      headers,
     });
   } catch {
     throw new Error("Unable to reach the CampusConnect API. Check that the backend is running.");
@@ -51,12 +70,12 @@ export function getEvent(eventId) {
 }
 
 export function getMyRegistrations() {
-  return request("/api/me/registrations");
+  return request("/api/me/registrations", {}, true);
 }
 
 export function registerForEvent(eventId) {
   return request("/api/registrations", {
     method: "POST",
     body: JSON.stringify({ event_id: eventId }),
-  });
+  }, true);
 }

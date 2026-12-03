@@ -44,6 +44,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .nav-link.active { color: var(--violet-ink); background: var(--violet-soft); }
 .user-pill { display: flex; align-items: center; gap: 8px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 999px; background: #f8fafc; color: #475569; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .user-pill .icon { color: var(--violet); font-size: 19px; }
+.account-actions { position: relative; display: flex; align-items: center; gap: 9px; }
+.account-button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; color: #475569; font-size: 12px; font-weight: 700; }
+.account-button:hover { border-color: #c4baff; color: var(--violet-ink); background: #fbfaff; }
+.account-error { position: absolute; top: calc(100% + 6px); right: 0; z-index: 1; width: max-content; max-width: 280px; padding: 7px 10px; border-radius: 7px; background: var(--coral-soft); color: var(--coral-ink); font-size: 11px; }
 .page-container { width: min(1152px, calc(100% - 48px)); margin: 0 auto; padding: 46px 0 72px; flex: 1; }
 .site-footer { width: min(1152px, calc(100% - 48px)); margin: auto; padding: 22px 0 26px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); color: #94a3b8; font-size: 12px; }
 .footer-brand { display: inline-flex; align-items: center; gap: 7px; color: #64748b; font-weight: 600; }
@@ -172,6 +176,18 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .confirmation-card p strong { color: var(--ink); }
 .confirmation-card .button { margin-top: 4px; }
 .registrations-section { display: flex; flex-direction: column; gap: 21px; scroll-margin-top: 98px; }
+.auth-page { display: grid; place-items: center; }
+.auth-card { width: min(440px, 100%); padding: 34px; border: 1px solid var(--line); border-radius: 15px; background: white; box-shadow: 0 8px 30px rgba(15,23,42,.05); }
+.auth-card h1 { margin: 14px 0 0; font-family: "Alata", sans-serif; font-size: 32px; font-weight: 400; }
+.auth-form { display: flex; flex-direction: column; gap: 17px; margin-top: 24px; }
+.auth-form label { display: flex; flex-direction: column; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }
+.auth-form input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); }
+.auth-form input:focus { border-color: var(--violet); outline: 0; box-shadow: 0 0 0 3px var(--violet-soft); }
+.auth-form .inline-error { margin: 0; }
+.auth-notice { margin: 17px 0 0; padding: 11px 13px; border-radius: 8px; background: var(--green-soft); color: var(--green-ink); font-size: 13px; line-height: 1.5; }
+.auth-switch { margin: 20px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
+.text-button { padding: 0; border: 0; background: transparent; color: var(--violet-ink); font-size: inherit; font-weight: 700; }
+.text-button:hover { text-decoration: underline; }
 .section-heading-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
 .section-heading-row .eyebrow { margin-bottom: 11px; }
 .registration-list { display: flex; flex-direction: column; gap: 12px; }
@@ -197,6 +213,11 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   .primary-nav { order: 3; width: 100%; }
   .nav-link { flex: 1; padding: 9px 8px; text-align: center; font-size: 12px; }
   .user-pill { margin-left: auto; padding: 7px 10px; font-size: 11px; }
+  .account-actions { margin-left: auto; }
+  .account-actions .user-pill { max-width: 145px; overflow: hidden; text-overflow: ellipsis; }
+  .account-actions .user-pill span { overflow: hidden; text-overflow: ellipsis; }
+  .account-actions .account-button { min-height: 32px; padding: 6px 9px; font-size: 11px; }
+  .account-actions .user-pill + .account-button { margin-left: 0; }
   .page-container, .site-footer { width: calc(100% - 32px); }
   .page-container { padding: 29px 0 48px; }
   .explore-hero { min-height: 260px; margin-bottom: 39px; padding: 29px 24px; }
@@ -245,6 +266,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   .registration-info { flex: 1 1 calc(100% - 62px); }
   .registration-card > .registered-badge { margin-left: 60px; }
   .registration-info .event-meta { flex-direction: row; }
+  .auth-card { padding: 26px 21px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

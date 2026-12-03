@@ -1,175 +1,172 @@
-from fastapi import APIRouter, HTTPException, Header, status
-from pydantic import BaseModel
 from typing import Optional
-from .supabase_client import supabase
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+
+from .auth import require_user
+from .supabase_client import get_admin_client, supabase
 
 router = APIRouter(prefix="/api", tags=["CampusConnect API"])
 
-# Default test student ID from seeded data (Student 1)
-DEFAULT_TEST_STUDENT_ID = "22222222-2222-2222-2222-222222222222"
 
-
-# ============================================================
-# Request / Response Schemas
-# ============================================================
 class RegistrationRequest(BaseModel):
-    event_id: str
+    event_id: UUID
 
 
-# ============================================================
-# FR-02: Browse Events
-# GET /api/events
-# ============================================================
 @router.get("/events", summary="Browse all campus events")
-def list_events(search: Optional[str] = None):
-    query = supabase.table("events").select("id, title, capacity, status, organizer_id")
+def list_events(search: Optional[str] = Query(default=None, max_length=100)):
+    query = (
+        supabase.table("events")
+        .select("id, title, capacity, status, organizer_id")
+        .eq("status", "open")
+    )
     if search:
         query = query.ilike("title", f"%{search}%")
-    
-    response = query.execute()
-    return response.data
+
+    return query.execute().data
 
 
-# ============================================================
-# FR-03: View Event Details
-# GET /api/events/{event_id}
-# ============================================================
 @router.get("/events/{event_id}", summary="Get single event details")
-def get_event_details(event_id: str):
-    # Fetch event
-    event_res = supabase.table("events").select("*").eq("id", event_id).execute()
-    if not event_res.data:
+def get_event_details(event_id: UUID):
+    event_id_string = str(event_id)
+    event_result = (
+        supabase.table("events")
+        .select("*")
+        .eq("id", event_id_string)
+        .execute()
+    )
+    if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
-    
-    event = event_res.data[0]
 
-    # Count how many seats are already booked
-    reg_count_res = supabase.table("registrations").select("id", count="exact").eq("event_id", event_id).execute()
-    booked_count = reg_count_res.count or 0
-    seats_left = max(0, event["capacity"] - booked_count)
+    event = event_result.data[0]
+    registration_count = (
+        get_admin_client()
+        .table("registrations")
+        .select("id", count="exact")
+        .eq("event_id", event_id_string)
+        .execute()
+    )
+    booked_count = registration_count.count or 0
 
     return {
         **event,
         "booked_seats": booked_count,
-        "seats_left": seats_left
+        "seats_left": max(0, event["capacity"] - booked_count),
     }
 
 
-# ============================================================
-# FR-04: Register for an Event (HERO FEATURE - Slides 47, 55, 57)
-# POST /api/registrations
-# ============================================================
-@router.post("/registrations", status_code=status.HTTP_201_CREATED, summary="Register student for an event")
+@router.post(
+    "/registrations",
+    status_code=status.HTTP_201_CREATED,
+    summary="Register the authenticated student for an event",
+)
 def register_for_event(
     payload: RegistrationRequest,
-    x_user_id: Optional[str] = Header(default=DEFAULT_TEST_STUDENT_ID, description="Authenticated User ID")
+    user: dict = Depends(require_user),
 ):
-    """
-    Core Registration Logic with 5 Production Guards:
-    1. Authenticate user context (User identity from header, not body!)
-    2. Check Event exists and is 'open'
-    3. Check Duplicate Registration
-    4. Check Seat Capacity
-    5. Save Registration Record
-    """
-    user_id = x_user_id
-    event_id = payload.event_id
+    if user["role"] != "student":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only students can register for events.",
+        )
 
-    # Guard 1: Verify authenticated user identity
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = (
+        get_admin_client()
+        .rpc(
+            "register_for_event",
+            {
+                "p_event_id": str(payload.event_id),
+                "p_user_id": user["id"],
+            },
+        )
+        .execute()
+        .data
+    )
 
-    # Guard 2: Verify event exists and is open (Slide 24 & 55)
-    event_res = supabase.table("events").select("*").eq("id", event_id).execute()
-    if not event_res.data:
+    if not isinstance(result, dict):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The registration service returned an invalid response.",
+        )
+
+    result_status = result.get("status")
+    if result_status == "NOT_FOUND":
         raise HTTPException(status_code=404, detail="Event not found")
-    
-    event = event_res.data[0]
-    if event["status"] != "open":
-        raise HTTPException(status_code=400, detail="Event is closed for registration")
-
-    # Guard 3: Duplicate Check (Slide 23 & 55)
-    existing_reg = supabase.table("registrations") \
-        .select("id") \
-        .eq("user_id", user_id) \
-        .eq("event_id", event_id) \
-        .execute()
-    
-    if existing_reg.data:
+    if result_status == "EVENT_CLOSED":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Event is closed for registration.",
+        )
+    if result_status == "DUPLICATE":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="DUPLICATE_REGISTRATION"
+            detail="DUPLICATE_REGISTRATION",
         )
-
-    # Guard 4: Capacity Check / Overbooking Protection (Slide 40 & 55)
-    count_res = supabase.table("registrations") \
-        .select("id", count="exact") \
-        .eq("event_id", event_id) \
-        .execute()
-    
-    current_count = count_res.count or 0
-    if current_count >= event["capacity"]:
+    if result_status == "EVENT_FULL":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="EVENT_FULL"
+            detail="EVENT_FULL",
+        )
+    if result_status != "REGISTERED" or not result.get("registration_id"):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The registration could not be completed.",
         )
 
-    # Guard 5: Save Registration (Slide 47 & 55)
-    insert_res = supabase.table("registrations").insert({
-        "user_id": user_id,
-        "event_id": event_id
-    }).execute()
-
-    if not insert_res.data:
-        raise HTTPException(status_code=500, detail="Failed to create registration")
-
-    new_reg = insert_res.data[0]
     return {
-        "id": new_reg["id"],
-        "event_id": event_id,
-        "status": "REGISTERED"
+        "id": result["registration_id"],
+        "event_id": str(payload.event_id),
+        "status": "REGISTERED",
     }
 
 
-# ============================================================
-# FR-06: View My Registrations (Slide 46)
-# GET /api/me/registrations
-# ============================================================
-@router.get("/me/registrations", summary="Get registered events for current student")
-def get_my_registrations(
-    x_user_id: Optional[str] = Header(default=DEFAULT_TEST_STUDENT_ID)
-):
-    # Fetch registrations with joined event details
-    response = supabase.table("registrations") \
-        .select("id, created_at, events(id, title, capacity, status)") \
-        .eq("user_id", x_user_id) \
+@router.get(
+    "/me/registrations",
+    summary="Get registrations for the authenticated user",
+)
+def get_my_registrations(user: dict = Depends(require_user)):
+    response = (
+        get_admin_client()
+        .table("registrations")
+        .select("id, created_at, events(id, title, capacity, status)")
+        .eq("user_id", user["id"])
         .execute()
-    
+    )
     return response.data
 
 
-# ============================================================
-# FR-07: Organizer Attendee View (Slide 22 & 46)
-# GET /api/events/{event_id}/registrations
-# ============================================================
-@router.get("/events/{event_id}/registrations", summary="View attendees for owned event")
+@router.get(
+    "/events/{event_id}/registrations",
+    summary="View attendees for an event owned by the authenticated organizer",
+)
 def get_event_attendees(
-    event_id: str,
-    x_user_id: Optional[str] = Header(default="11111111-1111-1111-1111-111111111111")
+    event_id: UUID,
+    user: dict = Depends(require_user),
 ):
-    # Verify the event exists and the requester is the owner organizer
-    event_res = supabase.table("events").select("organizer_id").eq("id", event_id).execute()
-    if not event_res.data:
-        raise HTTPException(status_code=404, detail="Event not found")
-    
-    if event_res.data[0]["organizer_id"] != x_user_id:
-        raise HTTPException(status_code=403, detail="Forbidden: You can only view attendees for events you own")
+    if user["role"] != "organizer":
+        raise HTTPException(status_code=403, detail="Organizer access is required.")
 
-    # Fetch attendees
-    attendees_res = supabase.table("registrations") \
-        .select("id, created_at, users(id, email, role)") \
-        .eq("event_id", event_id) \
+    event_result = (
+        get_admin_client()
+        .table("events")
+        .select("organizer_id")
+        .eq("id", str(event_id))
         .execute()
-    
-    return attendees_res.data
+    )
+    if not event_result.data:
+        raise HTTPException(status_code=404, detail="Event not found")
+    if event_result.data[0]["organizer_id"] != user["id"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view attendees for events you own.",
+        )
 
+    attendees_result = (
+        get_admin_client()
+        .table("registrations")
+        .select("id, created_at, users(id, email, role)")
+        .eq("event_id", str(event_id))
+        .execute()
+    )
+    return attendees_result.data

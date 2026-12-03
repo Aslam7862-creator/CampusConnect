@@ -9,7 +9,9 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
+import { useAuth } from "./AuthContext.jsx";
 import { getEvent, getEvents, getMyRegistrations, registerForEvent } from "./api.js";
+import { supabase } from "./supabaseClient.js";
 import {
   errorMessage,
   eventCategory,
@@ -31,6 +33,18 @@ function Icon({ children, className = "" }) {
 }
 
 function Header() {
+  const { user, signOut } = useAuth();
+  const [signOutError, setSignOutError] = useState("");
+
+  async function handleSignOut() {
+    setSignOutError("");
+    try {
+      await signOut();
+    } catch (error) {
+      setSignOutError(errorMessage(error));
+    }
+  }
+
   return (
     <header className="site-header">
       <div className="header-inner">
@@ -53,9 +67,19 @@ function Header() {
           </NavLink>
         </nav>
 
-        <div className="user-pill">
-          <Icon>account_circle</Icon>
-          <span>Campus student</span>
+        <div className="account-actions">
+          {user ? (
+            <>
+              <div className="user-pill">
+                <Icon>account_circle</Icon>
+                <span>{user.email}</span>
+              </div>
+              <button className="account-button" type="button" onClick={handleSignOut}>Sign out</button>
+            </>
+          ) : (
+            <Link className="account-button" to="/auth">Sign in</Link>
+          )}
+          {signOutError && <span className="account-error" role="alert">{signOutError}</span>}
         </div>
       </div>
     </header>
@@ -259,6 +283,8 @@ function EventsPage() {
 function EventDetailsPage() {
   const { eventId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -279,6 +305,11 @@ function EventDetailsPage() {
   }, [eventId]);
 
   async function handleRegister() {
+    if (!user) {
+      navigate("/auth", { state: { returnTo: location.pathname } });
+      return;
+    }
+
     setRegistering(true);
     setRegisterError("");
     try {
@@ -340,7 +371,7 @@ function EventDetailsPage() {
                 disabled={full || registering}
                 onClick={handleRegister}
               >
-                {registering ? "Reserving your seat…" : full ? "Registration unavailable" : "Register Now"}
+                {registering ? "Reserving your seat…" : full ? "Registration unavailable" : user ? "Register Now" : "Sign in to register"}
                 {!full && !registering && <Icon>arrow_forward</Icon>}
               </button>
               {registerError && <p className="inline-error" role="alert">{registerError}</p>}
@@ -435,6 +466,136 @@ function RegistrationsPage() {
   );
 }
 
+function AuthPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, loading, configured } = useAuth();
+  const [mode, setMode] = useState("sign-in");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const returnTo = location.state?.returnTo;
+  const destination = typeof returnTo === "string" && returnTo.startsWith("/") && !returnTo.startsWith("//")
+    ? returnTo
+    : "/registrations";
+
+  useEffect(() => {
+    if (!loading && user) navigate(destination, { replace: true });
+  }, [destination, loading, navigate, user]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setSubmitting(true);
+
+    try {
+      if (!configured || !supabase) {
+        throw new Error("Supabase authentication is not configured for this deployment.");
+      }
+
+      if (mode === "sign-in") {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+        if (authError) throw authError;
+        navigate(destination, { replace: true });
+      } else {
+        const { data, error: authError } = await supabase.auth.signUp({ email, password });
+        if (authError) throw authError;
+        if (data.session) {
+          navigate(destination, { replace: true });
+        } else {
+          setNotice("Check your email to confirm your account, then sign in.");
+        }
+      }
+    } catch (authError) {
+      setError(errorMessage(authError));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="page-container auth-page">
+      <section className="auth-card">
+        <span className="eyebrow"><span className="eyebrow-dot" /> CAMPUS, CONNECTED</span>
+        <h1>{mode === "sign-in" ? "Welcome back" : "Create your account"}</h1>
+        <p className="section-subtitle">
+          {mode === "sign-in" ? "Sign in to manage registrations and save your seat." : "Create a student account to join campus events."}
+        </p>
+        {!configured && (
+          <p className="inline-error" role="alert">
+            Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the frontend deployment settings.
+          </p>
+        )}
+        {notice && <p className="auth-notice" role="status">{notice}</p>}
+        <form className="auth-form" onSubmit={handleSubmit}>
+          <label>
+            Email
+            <input
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
+              minLength={8}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          {error && <p className="inline-error" role="alert">{error}</p>}
+          <button className="button button-primary button-wide" type="submit" disabled={submitting || !configured}>
+            {submitting ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}
+          </button>
+        </form>
+        <p className="auth-switch">
+          {mode === "sign-in" ? "New to CampusConnect?" : "Already have an account?"}{" "}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setMode(mode === "sign-in" ? "sign-up" : "sign-in");
+              setError("");
+              setNotice("");
+            }}
+          >
+            {mode === "sign-in" ? "Create an account" : "Sign in"}
+          </button>
+        </p>
+      </section>
+    </main>
+  );
+}
+
+function AuthRequiredPage() {
+  return (
+    <main className="page-container">
+      <EmptyState
+        icon="account_circle"
+        title="Sign in to view your registrations"
+        description="Your registrations are private to your account."
+        action={<Link className="button button-primary" to="/auth">Sign in</Link>}
+      />
+    </main>
+  );
+}
+
+function ProtectedRegistrationsPage() {
+  const { user, loading } = useAuth();
+  if (loading) return <main className="page-container"><LoadingState label="Checking your account…" /></main>;
+  return user ? <RegistrationsPage /> : <AuthRequiredPage />;
+}
+
 function NotFoundPage() {
   return (
     <main className="page-container not-found">
@@ -454,7 +615,8 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<EventsPage />} />
         <Route path="events/:eventId" element={<EventDetailsPage />} />
-        <Route path="registrations" element={<RegistrationsPage />} />
+        <Route path="registrations" element={<ProtectedRegistrationsPage />} />
+        <Route path="auth" element={<AuthPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

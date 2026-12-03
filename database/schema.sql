@@ -7,6 +7,7 @@ DROP TABLE IF EXISTS users CASCADE;
 -- Stores students and organizers
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
     email TEXT UNIQUE NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('student', 'organizer', 'admin')) DEFAULT 'student'
 );
@@ -32,11 +33,10 @@ CREATE TABLE registrations (
     UNIQUE (user_id, event_id)
 );
 
--- 5. DISABLE RLS 
--- (Allows students to test without getting blocked by authentication policies)
-ALTER TABLE users DISABLE ROW LEVEL SECURITY;
-ALTER TABLE events DISABLE ROW LEVEL SECURITY;
-ALTER TABLE registrations DISABLE ROW LEVEL SECURITY;
+-- RLS stays enabled. Run database/security.sql to install policies and auth helpers.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE registrations ENABLE ROW LEVEL SECURITY;
 
 -- Seed 1 Organizer and 2 Students
 INSERT INTO users (id, email, role) VALUES
